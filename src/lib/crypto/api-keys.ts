@@ -89,6 +89,11 @@ export function hashInviteToken(token: string): string {
   return hashSecret(token);
 }
 
+/** One-time mailbox login password (URL-safe, ≥ 8 chars for auth forms). Never store. */
+export function generateMailboxPassword(): string {
+  return randomBytes(18).toString("base64url");
+}
+
 /** Plain SHA-256 hex (for request-body fingerprints, not for secrets). */
 export function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");

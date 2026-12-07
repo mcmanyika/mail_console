@@ -37,14 +37,23 @@ export function CreateMailboxForm({
           </Select>
         </ActionField>
       </div>
-      <ActionField label="Display name" name="displayName" hint="Shown as the sender name, e.g. “Acme Support”.">
+      <ActionField
+        label="Display name"
+        name="displayName"
+        hint="Shown as the sender name, e.g. “Acme Support”. Also used for the mailbox login profile."
+      >
         <Input id="displayName" name="displayName" placeholder="Acme Support" maxLength={120} />
       </ActionField>
+      <p className="text-[13px] text-muted">
+        Creating a mailbox also creates a sign-in account for that address and generates a one-time password you can share.
+      </p>
       <label className="flex items-start gap-2.5 text-[13px] text-ink-2">
         <input type="checkbox" name="grantSelf" className="mt-0.5 size-4 accent-[#4F46E5]" />
         <span>
           Also give me read &amp; send access
-          <span className="block text-xs text-muted">Creating a mailbox does not give you access to its mail. Recorded in the audit log.</span>
+          <span className="block text-xs text-muted">
+            The mailbox account always gets access. Check this if you also want to read it while signed in as yourself.
+          </span>
         </span>
       </label>
       <SubmitButton pendingLabel="Creating…" className={domains.length ? "" : "pointer-events-none opacity-50"}>

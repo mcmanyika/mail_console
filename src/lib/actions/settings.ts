@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { canManageRole } from "@/lib/auth/authz";
-import { generateApiKey, generateInviteToken } from "@/lib/crypto/api-keys";
+import { generateApiKey, generateInviteToken, generateMailboxPassword } from "@/lib/crypto/api-keys";
 import { requireWorkspaceAction } from "@/lib/data/workspace";
 import { textToHtml } from "@/lib/email/sanitize";
 import { getRequestAppUrl } from "@/lib/env";
@@ -39,6 +39,15 @@ export async function createMailboxAction(_prev: ActionState, formData: FormData
     if (!domain) return fail("Choose one of your workspace's domains.", { domainId: "Pick a domain" });
 
     const address = `${local}@${domain.hostname}`;
+    const { data: existingProfile } = await admin.from("profiles").select("id").eq("email", address).maybeSingle();
+    if (existingProfile) {
+      return fail(
+        `An account already exists for ${address}. Create a different address, or grant that user mailbox access from the list below.`,
+        { local: "Account already exists" },
+      );
+    }
+
+    const password = generateMailboxPassword();
     const { data: mb, error } = await admin
       .from("mailboxes")
       .insert({ workspace_id: ctx.workspace.id, domain_id: domain.id, address, display_name: displayName })
@@ -48,7 +57,63 @@ export async function createMailboxAction(_prev: ActionState, formData: FormData
       if (error?.code === "23505") return fail(`${address} already exists.`, { local: "Already exists" });
       throw new Error(error?.message ?? "mailbox insert failed");
     }
-    await writeAudit(admin, { workspaceId: ctx.workspace.id, actorUserId: ctx.user.id, action: "mailbox.created", resourceType: "mailbox", resourceId: mb.id, metadata: { address } });
+
+    const { data: authData, error: authErr } = await admin.auth.admin.createUser({
+      email: address,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: displayName ?? local },
+    });
+    if (authErr || !authData.user) {
+      await admin.from("mailboxes").delete().eq("id", mb.id).eq("workspace_id", ctx.workspace.id);
+      if (/already|registered|exists/i.test(authErr?.message ?? "")) {
+        return fail(
+          `An account already exists for ${address}. Create a different address, or grant that user mailbox access from the list below.`,
+          { local: "Account already exists" },
+        );
+      }
+      throw new Error(authErr?.message ?? "mailbox login account failed");
+    }
+    const mailboxUserId = authData.user.id;
+
+    const { data: membership, error: memErr } = await admin
+      .from("workspace_memberships")
+      .insert({ workspace_id: ctx.workspace.id, user_id: mailboxUserId, role: "member" })
+      .select("id")
+      .single();
+    if (memErr || !membership) {
+      await admin.auth.admin.deleteUser(mailboxUserId).catch(() => undefined);
+      await admin.from("mailboxes").delete().eq("id", mb.id).eq("workspace_id", ctx.workspace.id);
+      throw new Error(memErr?.message ?? "mailbox membership failed");
+    }
+
+    await admin.from("mailbox_access").upsert(
+      { workspace_id: ctx.workspace.id, membership_id: membership.id, mailbox_id: mb.id, permission: "read_send" },
+      { onConflict: "membership_id,mailbox_id" },
+    );
+
+    await writeAudit(admin, {
+      workspaceId: ctx.workspace.id,
+      actorUserId: ctx.user.id,
+      action: "mailbox.created",
+      resourceType: "mailbox",
+      resourceId: mb.id,
+      metadata: { address, login_user_id: mailboxUserId },
+    });
+    await writeAudit(admin, {
+      workspaceId: ctx.workspace.id,
+      actorUserId: ctx.user.id,
+      action: "mailbox_access.granted",
+      resourceType: "mailbox_access",
+      resourceId: mb.id,
+      metadata: {
+        mailbox_id: mb.id,
+        membership_id: membership.id,
+        user_id: mailboxUserId,
+        permission: "read_send",
+        mailbox_login: true,
+      },
+    });
 
     if (formData.get("grantSelf") === "on") {
       await admin.from("mailbox_access").upsert(
@@ -64,9 +129,17 @@ export async function createMailboxAction(_prev: ActionState, formData: FormData
         metadata: { mailbox_id: mb.id, membership_id: ctx.membership.id, user_id: ctx.user.id, permission: "read_send", self: true },
       });
     }
+
     refresh(slug, "mailboxes");
     revalidatePath(`/w/${slug}`, "layout");
-    return ok(`Created ${address}. Nobody can read it until you grant access.`);
+    return ok(`Created ${address}. A login account was provisioned for this mailbox.`, {
+      reveal: {
+        label: `Password for ${address}`,
+        value: password,
+        note: `Sign in with email ${address} and this password. Copy it now — it is shown only once.`,
+      },
+      links: [{ href: "/login", label: "Open sign in" }],
+    });
   });
 }
 

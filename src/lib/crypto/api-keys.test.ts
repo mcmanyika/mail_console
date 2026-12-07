@@ -3,6 +3,7 @@ import {
   extractBearerToken,
   generateApiKey,
   generateInviteToken,
+  generateMailboxPassword,
   hashApiKey,
   hashInviteToken,
   parseApiKey,
@@ -46,5 +47,13 @@ describe("api keys", () => {
     const { token, tokenHash } = generateInviteToken();
     expect(hashInviteToken(token)).toBe(tokenHash);
     expect(hashInviteToken(token + "x")).not.toBe(tokenHash);
+  });
+
+  it("generates unique mailbox passwords long enough for sign-in", () => {
+    const a = generateMailboxPassword();
+    const b = generateMailboxPassword();
+    expect(a.length).toBeGreaterThanOrEqual(16);
+    expect(a).not.toBe(b);
+    expect(a).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 });

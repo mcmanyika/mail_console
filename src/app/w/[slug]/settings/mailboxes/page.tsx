@@ -22,7 +22,7 @@ export default function MailboxesPage({ params }: { params: Promise<{ slug: stri
     <>
       <PageHeader
         title="Mailboxes"
-        description="Addresses on your domains, and who may read or send from each. Access is always explicit — including for owners and admins."
+        description="Addresses on your domains. Creating a mailbox provisions a sign-in account and password for that address. Extra grants stay explicit."
       />
       <Suspense fallback={<SkeletonRows rows={5} />}>
         <Body params={params} />
